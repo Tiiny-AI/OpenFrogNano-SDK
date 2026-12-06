@@ -1,5 +1,5 @@
 # Shared checkout and optional deployment settings for the SDK commands.
-SDK_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+SDK_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 if [[ -n "${SDK_CONFIG:-}" ]]; then
   set -a
   source "$SDK_CONFIG"

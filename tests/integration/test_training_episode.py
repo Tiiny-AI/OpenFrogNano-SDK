@@ -125,7 +125,7 @@ def test_prepared_training_episode(tmp_path, monkeypatch):
                         pytest.fail("Hermes did not start")
                     check_env = {**os.environ, "TRAIN_DATASET": str(dataset / "train.jsonl"),
                                  "EVAL_DATASET": "", "MODEL_PATH": "fixture/model", "PYTHON": sys.executable}
-                    subprocess.run([SDK / "scripts/run_rl_round.sh", "0", "--check"], env=check_env, check=True)
+                    subprocess.run([SDK / "scripts/run_rl.sh", "0", "--check"], env=check_env, check=True)
                     context = ChatContext(messages=[{"role":"user","content":row["prompt"]}], tools=None,
                         prompt=row["prompt"], label=row["task"], images=None, base_url=model+"/v1",
                         session_url=model, model_name="fixture", api_key="fixture", session_id=uuid4().hex,

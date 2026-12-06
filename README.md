@@ -50,11 +50,35 @@ Set `SDK_RUNS_DIR` to a shared absolute directory to place both workloads there.
 TaskPilot preparation and execution use the same named directory, for example `runs/taskpilot/round1-a01/`. Use the same deployment-ready config files and name for both commands:
 
 ```bash
-scripts/run_taskpilot_round.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG" --prepare-only --selection-seed 42
-scripts/run_taskpilot_round.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG"
+scripts/run_taskpilot.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG" --prepare-only --selection-seed 42
+scripts/run_taskpilot.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG"
 ```
 
 Preparation creates the directory and freezes its inputs. Choose a new name for another attempt.
+
+### Export selected tasks for RL
+
+After a TaskPilot round, export its admitted revisions into a canonical synthetic training bundle. From the SDK root:
+
+```bash
+python3 scripts/export_taskpilot_selected.py runs/taskpilot/round1-a01/selected --output datasets/round1 --dry-run
+python3 scripts/export_taskpilot_selected.py runs/taskpilot/round1-a01/selected --output datasets/round1
+```
+
+Use `datasets/round1/train.jsonl` for `TRAIN_DATASET` and its parent directory for `SYNTHESISED_TASKS_ROOT`. Solver inputs live in `train.jsonl`; the grader reads `grading/<task_id>/grading.json` and `hidden-tests.patch`. Keep recipes and prepared-image catalogs in sibling directories. The exporter can merge multiple selected directories, skips identical tasks on rerun, and reports conflicts for an existing task ID.
+
+## SDK commands
+
+| Command | Purpose |
+| --- | --- |
+| `scripts/run_taskpilot.sh` | Prepare or execute a named task synthesis and calibration round. |
+| `scripts/export_taskpilot_selected.py` | Turn admitted TaskPilot revisions into a dataset for training and grading. |
+| `scripts/run_rl.sh` | Run the preflight and launch RL round 0, 1 or 2. Use `--check` for preflight alone. |
+| `scripts/prepare_training_images.sh` | Build the Docker images and catalog for training tasks on the training Docker host. |
+| `scripts/prepare_verified_images.sh` | Build the Docker images and catalog for SWE-bench Verified on the evaluation Docker host. |
+| `scripts/start_train_hermes.sh` | Start the HTTP service that executes the model's tools in the training containers. |
+
+The launchers load the shared checkout paths and deployment settings from `scripts/lib/environment.sh`; the RL launcher invokes `scripts/lib/check_rl.py` to check inputs and services.
 
 ## Prepare and launch
 
@@ -64,7 +88,7 @@ Copy [rl.env](configs/examples/rl.env) to `configs/local.env`, set paths and ser
 2. On the training Docker host, set the destination catalog, then run `scripts/prepare_training_images.sh --dry-run` followed by `scripts/prepare_training_images.sh --workers 1`. Special training recipes use `TRAIN_RECIPES`. On the Verified Docker host, use `scripts/prepare_verified_images.sh --dry-run` followed by `scripts/prepare_verified_images.sh --workers 1` with explicit evaluation data and registry. Increase concurrency to fit your host. Artifacts and caches belong outside Git.
 3. Copy `components/OpenFrogNano-Hermes/configs/rollout.yaml` to a dedicated `$HERMES_HOME/config.yaml`. Set the bearer token, then start `scripts/start_train_hermes.sh`. When using a named egress policy, provision its Docker network and proxy on the service host first.
 4. On a dedicated grading host, adapt [synthetic-grader.toml](configs/examples/synthetic-grader.toml). Provide the pinned SWE harness, create the shared patch directory and align the dataset alias and paths with the RL workers. Start `python -m swe_grader serve /absolute/path/to/grader.toml`. Use a single host-wide grader lock on this host. For benchmark scoring and optional Verified eval services, see [RL readiness](docs/rl-readiness.md).
-5. On the driver, run `scripts/run_rl_round.sh 0 --check`, then `scripts/run_rl_round.sh 0`. The first command reads inputs and queries service health. The second invokes the pinned Molt recipe. For rounds 1 and 2 select the correct split and set `MODEL_PATH` to the previous round's HF export (`$OUT_DIR/hf`). Omit `EVAL_DATASET` for training without Verified evaluation.
+5. On the driver, run `scripts/run_rl.sh 0 --check`, then `scripts/run_rl.sh 0`. The first command reads inputs and queries service health. The second invokes the pinned Molt recipe. For rounds 1 and 2 select the correct split and set `MODEL_PATH` to the previous round's HF export (`$OUT_DIR/hf`). Omit `EVAL_DATASET` for training without Verified evaluation.
 
 Training image preparation is optional when the original pinned image and initialization work. Prepared catalogs are local to their Docker hosts. Configure the dispatch-side Docker target as a reachable SSH host or as `local` if dispatch uses that same daemon. Set the shared artifact group permissions for the RL adapter's `users` group.
 
