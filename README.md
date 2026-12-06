@@ -30,6 +30,32 @@ python -m pip install -e 'components/OpenFrogNano-TaskPilot[grader,test]' -e com
 
 For training, provision the CUDA environment and compatible Ray/vLLM/AutoModel stack for the cluster, then install `components/OpenFrogNano-RL` and `components/OpenFrogNano-TaskPilot` into the worker environment. The shell wrappers select the pinned source via `PYTHONPATH`. Every Ray worker must see the checkouts, Python executable, task bundles and artifact root at the configured paths. Model and grading services can use separate Python environments.
 
+## Workspace layout
+
+| Directory | Contents |
+| --- | --- |
+| `components/` | Pinned RL, TaskPilot and Hermes source checkouts |
+| `models/` | Local input checkpoints, for example `models/Qwen3.5-4B/` |
+| `datasets/` | Canonical task bundles such as `datasets/round0/train.jsonl` and `datasets/round0/grading/`, plus evaluation data, recipes and prepared-image catalogs |
+| `runs/` | Per-run RL and TaskPilot outputs |
+
+A fresh clone includes empty model, dataset and run directories. Place your existing checkpoints and bundles there or configure their shared absolute paths in `configs/local.env`. Git ignores their contents. The RL launcher accepts a local checkpoint through `MODEL_PATH`; later rounds can read the preceding run's `hf/` export directly.
+
+### Run directories
+
+The SDK stores generated run files under `runs/`, which Git ignores. Each RL launch creates a directory such as `runs/rl/round0-20261206T093000Z-12345/`. It holds the training state (`state/`), HF exports (`hf/`) and adapter artifacts (`rollouts/`). The launcher prints the full path. `--check` performs the preflight without creating a run.
+
+Set `SDK_RUNS_DIR` to a shared absolute directory to place both workloads there. A relative value resolves from the SDK checkout. RL also accepts an explicit `OUT_DIR` and `SWE_ROLLOUT_ARTIFACT_ROOT` for an existing deployment. For distributed RL, make the run path accessible at the same location on the participating hosts and configure the grader's `patch_roots` to cover the rollout artifacts.
+
+TaskPilot preparation and execution use the same named directory, for example `runs/taskpilot/round1-a01/`. Use the same deployment-ready config files and name for both commands:
+
+```bash
+scripts/run_taskpilot_round.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG" --prepare-only --selection-seed 42
+scripts/run_taskpilot_round.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG"
+```
+
+Preparation creates the directory and freezes its inputs. Choose a new name for another attempt.
+
 ## Prepare and launch
 
 Copy [rl.env](configs/examples/rl.env) to `configs/local.env`, set paths and service addresses, then export `SDK_CONFIG="$PWD/configs/local.env"`. This is a trusted shell configuration file. Set `PYTHON` per host if the default Python is outside its environment.

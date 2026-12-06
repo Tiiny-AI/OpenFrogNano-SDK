@@ -1,3 +1,4 @@
+# Replace /absolute/path/to/OpenFrogNano-SDK with the shared SDK checkout.
 # Copy and edit on the grading host. The adapter and grader must see the same patch paths.
 config_version = 1
 host = "127.0.0.1"
@@ -16,7 +17,7 @@ max_cpus = 2
 max_memory_mb = 4096
 container_network = "none"
 protected_paths = ["tests", "pytest.ini", "setup.cfg", "tox.ini", "pyproject.toml", "conftest.py"]
-patch_roots = ["/path/to/shared/round0/rollouts"]
+patch_roots = ["/absolute/path/to/OpenFrogNano-SDK/runs/rl"]
 
 [datasets]
-round0 = "/path/to/round0"
+round0 = "/absolute/path/to/OpenFrogNano-SDK/datasets/round0"

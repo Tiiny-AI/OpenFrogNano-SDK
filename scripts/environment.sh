@@ -8,3 +8,5 @@ fi
 RL_ROOT="$SDK_ROOT/components/OpenFrogNano-RL"
 TASKPILOT_ROOT="$SDK_ROOT/components/OpenFrogNano-TaskPilot"
 HERMES_ROOT="$SDK_ROOT/components/OpenFrogNano-Hermes"
+SDK_RUNS_DIR="${SDK_RUNS_DIR:-$SDK_ROOT/runs}"
+if [[ "$SDK_RUNS_DIR" != /* ]]; then SDK_RUNS_DIR="$SDK_ROOT/$SDK_RUNS_DIR"; fi
