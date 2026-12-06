@@ -1,0 +1,9 @@
+[submodule "components/OpenFrogNano-RL"]
+	path = components/OpenFrogNano-RL
+	url = https://github.com/Tiiny-AI/OpenFrogNano-RL.git
+[submodule "components/OpenFrogNano-TaskPilot"]
+	path = components/OpenFrogNano-TaskPilot
+	url = https://github.com/Tiiny-AI/OpenFrogNano-TaskPilot.git
+[submodule "components/OpenFrogNano-Hermes"]
+	path = components/OpenFrogNano-Hermes
+	url = https://github.com/Tiiny-AI/OpenFrogNano-Hermes.git

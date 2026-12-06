@@ -1,0 +1,22 @@
+# Copy and edit on the grading host. The adapter and grader must see the same patch paths.
+config_version = 1
+host = "127.0.0.1"
+port = 8768
+state_dir = "/path/to/grader/state"
+instance_lock = "/path/to/host-wide/grader.lock"
+output_root = "/path/to/grader/reports"
+local_root = "/path/to/grader/work"
+harness_root = "/path/to/pinned-swe-harness"
+workers = 1
+queue_timeout_s = 300
+dataset_queue_timeout_s = 300
+report_retention_s = 3600
+max_timeout_s = 900
+max_cpus = 2
+max_memory_mb = 4096
+container_network = "none"
+protected_paths = ["tests", "pytest.ini", "setup.cfg", "tox.ini", "pyproject.toml", "conftest.py"]
+patch_roots = ["/path/to/shared/round0/rollouts"]
+
+[datasets]
+round0 = "/path/to/round0"

@@ -1,0 +1,10 @@
+# Shared checkout and optional deployment settings for the SDK commands.
+SDK_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if [[ -n "${SDK_CONFIG:-}" ]]; then
+  set -a
+  source "$SDK_CONFIG"
+  set +a
+fi
+RL_ROOT="$SDK_ROOT/components/OpenFrogNano-RL"
+TASKPILOT_ROOT="$SDK_ROOT/components/OpenFrogNano-TaskPilot"
+HERMES_ROOT="$SDK_ROOT/components/OpenFrogNano-Hermes"
