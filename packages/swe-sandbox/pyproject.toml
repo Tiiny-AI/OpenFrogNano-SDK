@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openfrognano-swe-sandbox"
+version = "0.1.0"
+description = "SWE image preparation, environment catalogs, and rollout bindings"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "Tiiny AI"}]
+dependencies = ["openfrognano-swe-grader"]
+
+[project.scripts]
+swe-sandbox = "swe_sandbox.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

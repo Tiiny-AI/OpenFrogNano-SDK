@@ -2,3 +2,6 @@ configs/local.env
 .venv/
 __pycache__/
 .pytest_cache/
+packages/*/build/
+packages/*/dist/
+packages/**/*.egg-info/

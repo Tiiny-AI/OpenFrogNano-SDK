@@ -1,104 +1,179 @@
-# OpenFrogNano SDK
+# OpenFrogNano-SDK
 
-This checkout pins the training engine, task and grading libraries, and Hermes trajectory service for OpenFrogNano. The SDK connects their existing entry points and supplies deployment examples. See [RL readiness](docs/rl-readiness.md) for the tested path and the inputs still needed to reproduce a round.
+[![Dataset](https://img.shields.io/badge/Dataset-Tiiny%2FOpenFrogNano--Tasks-blue)](https://huggingface.co/datasets/Tiiny/OpenFrogNano-Tasks)
+[![Model](https://img.shields.io/badge/HuggingFace-Tiiny%2FOpenFrogNano--4B-yellow)](https://huggingface.co/Tiiny/OpenFrogNano-4B)
+
+**OpenFrogNano-SDK** is the shared workspace for training **OpenFrogNano** coding agents with Loop RL (*OpenFrogNano: Training 4B Coding Agents via Loop RL*, Tiiny AI). It pins the RL, TaskPilot and Hermes repositories, provides the SWE grading and sandbox packages they share, and puts each run's inputs and outputs in predictable locations.
+
+To train on the released tasks, start with [Run RL](#run-rl). To create tasks calibrated against your own solver checkpoint, start with [Run TaskPilot](#run-taskpilot). Run the commands below from the SDK root.
+
+---
+
+## How the Components Work Together
 
 | Component | Responsibility |
 | --- | --- |
-| [OpenFrogNano-RL](components/OpenFrogNano-RL) | Molt trainer, agent adapter, model budgets and round recipes |
-| [OpenFrogNano-TaskPilot](components/OpenFrogNano-TaskPilot) | Task datasets, Docker image producers, catalog validation and synthetic grading |
-| [OpenFrogNano-Hermes](components/OpenFrogNano-Hermes) | Model/tool loop, Docker workspace and patch export |
+| [OpenFrogNano-TaskPilot](https://github.com/Tiiny-AI/OpenFrogNano-TaskPilot) | A teacher writes an issue, tests and a reference fix against a real repository. TaskPilot validates the task, measures its difficulty with the current solver and records which tasks to admit. |
+| [OpenFrogNano-Hermes](https://github.com/Tiiny-AI/OpenFrogNano-Hermes) | Runs a teacher or solver episode against a model endpoint. Tool calls share a Docker workspace. Hermes returns the conversation, termination reason and requested patches or artifacts. |
+| [OpenFrogNano-RL](https://github.com/Tiiny-AI/OpenFrogNano-RL) | Molt schedules rollouts, sends SWE tasks to Hermes, obtains patch scores from the grader and updates the policy. Its three training recipes own the round-specific parameters and checkpoint schedule. |
 
-## Set up
+The packages under `packages/` serve both TaskPilot and RL. **swe-sandbox** prepares repository images and records their identities in catalogs. **swe-harness** supplies the benchmark runner, test specifications and result parsers. **swe-grader** exposes the grading service that runs the appropriate tests and returns a verdict for a specific patch.
 
-For a published SDK revision, clone with `--recurse-submodules`. After switching SDK revisions, run `git submodule update --init --recursive`. Git records a commit for each component. The initial local revision includes unpublished RL and TaskPilot commits. To clone this revision on the development machine, use the three sibling repositories as submodule mirrors:
+A Loop RL round connects these pieces through files. TaskPilot writes admitted revisions to `selected/`. The SDK exports them into a training bundle containing `train.jsonl` and `grading/<task_id>/`. RL consumes that bundle and exports a Hugging Face checkpoint that can serve as the solver for the next TaskPilot round.
 
-```bash
-# Run in the directory containing all four OpenFrogNano repositories.
-base=$(pwd -P)
-opts=(-c protocol.file.allow=always)
-for name in OpenFrogNano-RL OpenFrogNano-TaskPilot OpenFrogNano-Hermes; do
-  opts+=(-c "url.file://$base/$name.insteadOf=https://github.com/Tiiny-AI/$name.git")
-done
-git "${opts[@]}" clone --recurse-submodules "$base/OpenFrogNano-SDK" /tmp/openfrognano-sdk-clone
+---
+
+## Repository Layout
+
+```text
+OpenFrogNano-SDK/
+├── components/                 # Git submodules pinned by the SDK
+│   ├── OpenFrogNano-RL/        # Molt and recipes/run_round{0,1,2}.sh
+│   ├── OpenFrogNano-TaskPilot/ # Task generation, validation and calibration
+│   └── OpenFrogNano-Hermes/    # Model and tool execution in Docker
+├── packages/                   # Shared source packages maintained in the SDK
+│   ├── swe-sandbox/
+│   ├── swe-harness/
+│   └── swe-grader/
+├── configs/examples/           # RL environment and synthetic grader templates
+├── scripts/                    # Launchers, image preparation and dataset conversion
+├── models/                     # Local model checkpoints
+├── datasets/                   # Training bundles, evaluation inputs and image catalogs
+├── runs/                       # Per-run outputs under rl/ and taskpilot/
+└── tests/                      # SDK integration smoke test
 ```
 
-Use Python 3.12. On the CPU service host, install the runtime and grading dependencies into a dedicated environment:
+Git ignores the contents of `models/`, `datasets/` and `runs/`. Use shared absolute paths when services run on different machines. Set `SDK_RUNS_DIR` to put both kinds of runs on another filesystem.
+
+---
+
+## Installation
+
+Clone the workspace with its pinned components.
 
 ```bash
-python -m pip install -e 'components/OpenFrogNano-TaskPilot[grader,test]' -e components/OpenFrogNano-Hermes
+git clone --recurse-submodules https://github.com/Tiiny-AI/OpenFrogNano-SDK.git
+cd OpenFrogNano-SDK
 ```
 
-For training, provision the CUDA environment and compatible Ray/vLLM/AutoModel stack for the cluster, then install `components/OpenFrogNano-RL` and `components/OpenFrogNano-TaskPilot` into the worker environment. The shell wrappers select the pinned source via `PYTHONPATH`. Every Ray worker must see the checkouts, Python executable, task bundles and artifact root at the configured paths. Model and grading services can use separate Python environments.
+After switching SDK revisions, run `git submodule update --init --recursive` to select the matching component commits.
 
-## Workspace layout
+Use Python 3.12. On Docker hosts running Hermes or the grader, install the shared packages and service adapters from the checkout:
 
-| Directory | Contents |
+```bash
+python -m pip install -e packages/swe-harness -e packages/swe-sandbox \
+  -e 'packages/swe-grader[server]' -e 'components/OpenFrogNano-Hermes[swe]' \
+  -e components/OpenFrogNano-TaskPilot
+```
+
+On the driver and GPU workers, start with a compatible CUDA, PyTorch, Ray, vLLM and NeMo AutoModel environment. Install RL and the shared clients there. Include TaskPilot on hosts running its driver or solver workers.
+
+```bash
+python -m pip install -e packages/swe-grader -e packages/swe-sandbox \
+  -e 'components/OpenFrogNano-RL[swe]' -e components/OpenFrogNano-TaskPilot
+```
+
+The launchers select the pinned source and load deployment settings from the shell file named by `SDK_CONFIG`. Keep a local copy of the template on each host and edit its paths and private service addresses. Use the same checkout, checkpoint, dataset and output paths wherever workers share files.
+
+```bash
+cp -n configs/examples/rl.env configs/local.env
+export SDK_CONFIG="$PWD/configs/local.env"
+```
+
+---
+
+## Run RL
+
+**1. Prepare the training bundle.** Use a bundle exported by TaskPilot, or convert a released Parquet split. For the latter, set `TASK_PARQUET` to the downloaded split and `IMAGE_LOCK` to a JSON mapping its Docker image tags to verified `repository@sha256:…` references for Linux/amd64. Use a new output directory and install `pyarrow` in the conversion environment. [Official task splits](https://huggingface.co/datasets/Tiiny/OpenFrogNano-Tasks)
+
+```bash
+python scripts/materialize_hf_tasks.py "$TASK_PARQUET" \
+  --image-lock "$IMAGE_LOCK" --output datasets/round0
+```
+
+**2. Configure the services.** Set `TRAIN_DATASET` to the bundle's `train.jsonl` and `SYNTHESISED_TASKS_ROOT` to its parent. The training workers, Hermes host and grader must agree on image identities and artifact paths. [Example RL environment](configs/examples/rl.env)
+
+| Where | What to configure |
 | --- | --- |
-| `components/` | Pinned RL, TaskPilot and Hermes source checkouts |
-| `models/` | Local input checkpoints, for example `models/Qwen3.5-4B/` |
-| `datasets/` | Canonical task bundles such as `datasets/round0/train.jsonl` and `datasets/round0/grading/`, plus evaluation data, recipes and prepared-image catalogs |
-| `runs/` | Per-run RL and TaskPilot outputs |
+| Training Hermes host | Copy `components/OpenFrogNano-Hermes/configs/rollout.yaml` to the configured `$HERMES_HOME/config.yaml`. Set `HERMES_TRAJECTORY_SERVER_TOKEN` on the service and its clients, choose a reachable `HERMES_HOST`, then run `scripts/start_train_hermes.sh`. Workers connect through `HERMES_TRAIN_SERVER_URL`. |
+| Synthetic grader host | Copy the grader template to a local TOML file. Match the dataset alias to `SYNTHESISED_DATASET` and include the workers' rollout artifact directory in `patch_roots`. Start `python -m swe_grader serve "$GRADER_CONFIG"` and set `SYNTHESISED_GRADER_URL` on the driver. [Grader template](configs/examples/synthetic-grader.toml) |
+| Ray cluster and evaluation hosts | Assign the training, rollout and dedicated evaluation GPU roles. The default asynchronous Verified evaluation also needs `EVAL_DATASET`, an evaluation Hermes service and a benchmark scorer with cancellation support. [RL deployment recipe](https://github.com/Tiiny-AI/OpenFrogNano-RL/blob/main/recipes/README.md#running-a-round) · [Benchmark scorer](packages/swe-grader/README.md#benchmark-scoring) |
 
-A fresh clone includes empty model, dataset and run directories. Place your existing checkpoints and bundles there or configure their shared absolute paths in `configs/local.env`. Git ignores their contents. The RL launcher accepts a local checkpoint through `MODEL_PATH`; later rounds can read the preceding run's `hf/` export directly.
+If the original pinned training images already initialize successfully, use them directly. For prepared images, set the catalog paths and Docker targets in the environment template. On the appropriate Docker host, inspect the plan with `scripts/prepare_training_images.sh --dry-run` or `scripts/prepare_verified_images.sh --dry-run`, then run the command without `--dry-run` to build the images. Verified preparation also requires the qualified recipe registry in `VERIFIED_RECIPES`.
 
-### Run directories
-
-The SDK stores generated run files under `runs/`, which Git ignores. Each RL launch creates a directory such as `runs/rl/round0-20261206T093000Z-12345/`. It holds the training state (`state/`), HF exports (`hf/`) and adapter artifacts (`rollouts/`). The launcher prints the full path. `--check` performs the preflight without creating a run.
-
-Set `SDK_RUNS_DIR` to a shared absolute directory to place both workloads there. A relative value resolves from the SDK checkout. RL also accepts an explicit `OUT_DIR` and `SWE_ROLLOUT_ARTIFACT_ROOT` for an existing deployment. For distributed RL, make the run path accessible at the same location on the participating hosts and configure the grader's `patch_roots` to cover the rollout artifacts.
-
-TaskPilot preparation and execution use the same named directory, for example `runs/taskpilot/round1-a01/`. Use the same deployment-ready config files and name for both commands:
+**3. Check and launch from the Ray driver.** The preflight validates inputs and queries service endpoints before creating a run. Round 0 defaults to `Qwen/Qwen3.5-4B`. For rounds 1 and 2, change the round number, select that round's dataset and set `MODEL_PATH` to the previous round's HF export.
 
 ```bash
-scripts/run_taskpilot.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG" --prepare-only --selection-seed 42
-scripts/run_taskpilot.sh round1-a01 "$GENERATION_CONFIG" "$RUN_CONFIG"
+scripts/run_rl.sh 0 --check
+scripts/run_rl.sh 0
 ```
 
-Preparation creates the directory and freezes its inputs. Choose a new name for another attempt.
+The launcher prints the run directory, normally `runs/rl/round0-<timestamp>-<pid>/`. Look in `state/` for resumable training state, `hf/` for the final model export and `rollouts/` for SWE artifacts. All three recipes default to parallel startup and asynchronous evaluation. Set `EVAL_EXECUTION=sync` for inline evaluation or `EVAL_EXECUTION=off` for a training-only run.
 
-### Export selected tasks for RL
+---
 
-After a TaskPilot round, export its admitted revisions into a canonical synthetic training bundle. From the SDK root:
+## Run TaskPilot
+
+**1. Prepare the inputs.** Provide a teacher model endpoint and a solver checkpoint served through TaskPilot's Molt/vLLM runtime. On the Docker hosts, use `taskpilot.adapters.generator_server` for the teacher and `taskpilot.adapters.hermes_server` for the solver, each with its own `HERMES_HOME/config.yaml`. Point both TaskPilot configurations at the same grader. Prepare the repository environment pool from a source dataset containing `selected/manifest.json`. The command returns the environment index path and SHA-256 for the run configuration. [TaskPilot configuration guide](https://github.com/Tiiny-AI/OpenFrogNano-TaskPilot/blob/main/README.md#configure-a-round)
 
 ```bash
-python3 scripts/export_taskpilot_selected.py runs/taskpilot/round1-a01/selected --output datasets/round1 --dry-run
-python3 scripts/export_taskpilot_selected.py runs/taskpilot/round1-a01/selected --output datasets/round1
+taskpilot prepare-shared-generation-pool "$SOURCE_DATASET" "$PWD/runs/taskpilot/shared/environment-pool"
 ```
 
-Use `datasets/round1/train.jsonl` for `TRAIN_DATASET` and its parent directory for `SYNTHESISED_TASKS_ROOT`. Solver inputs live in `train.jsonl`; the grader reads `grading/<task_id>/grading.json` and `hidden-tests.patch`. Keep recipes and prepared-image catalogs in sibling directories. The exporter can merge multiple selected directories, skips identical tasks on rerun, and reports conflicts for an existing task ID.
-
-## SDK commands
-
-| Command | Purpose |
-| --- | --- |
-| `scripts/run_taskpilot.sh` | Prepare or execute a named task synthesis and calibration round. |
-| `scripts/export_taskpilot_selected.py` | Turn admitted TaskPilot revisions into a dataset for training and grading. |
-| `scripts/run_rl.sh` | Run the preflight and launch RL round 0, 1 or 2. Use `--check` for preflight alone. |
-| `scripts/prepare_training_images.sh` | Build the Docker images and catalog for training tasks on the training Docker host. |
-| `scripts/prepare_verified_images.sh` | Build the Docker images and catalog for SWE-bench Verified on the evaluation Docker host. |
-| `scripts/start_train_hermes.sh` | Start the HTTP service that executes the model's tools in the training containers. |
-
-The launchers load the shared checkout paths and deployment settings from `scripts/lib/environment.sh`; the RL launcher invokes `scripts/lib/check_rl.py` to check inputs and services.
-
-## Prepare and launch
-
-Copy [rl.env](configs/examples/rl.env) to `configs/local.env`, set paths and service addresses, then export `SDK_CONFIG="$PWD/configs/local.env"`. This is a trusted shell configuration file. Set `PYTHON` per host if the default Python is outside its environment.
-
-1. Supply one solver JSONL per split. Synthetic training uses a canonical task bundle with `train.jsonl` and `grading/<task_id>/{grading.json,hidden-tests.patch}`. Only the prompt and task enter the policy context. Pin every source image by digest and make the image available on its Docker hosts.
-2. On the training Docker host, set the destination catalog, then run `scripts/prepare_training_images.sh --dry-run` followed by `scripts/prepare_training_images.sh --workers 1`. Special training recipes use `TRAIN_RECIPES`. On the Verified Docker host, use `scripts/prepare_verified_images.sh --dry-run` followed by `scripts/prepare_verified_images.sh --workers 1` with explicit evaluation data and registry. Increase concurrency to fit your host. Artifacts and caches belong outside Git.
-3. Copy `components/OpenFrogNano-Hermes/configs/rollout.yaml` to a dedicated `$HERMES_HOME/config.yaml`. Set the bearer token, then start `scripts/start_train_hermes.sh`. When using a named egress policy, provision its Docker network and proxy on the service host first.
-4. On a dedicated grading host, adapt [synthetic-grader.toml](configs/examples/synthetic-grader.toml). Provide the pinned SWE harness, create the shared patch directory and align the dataset alias and paths with the RL workers. Start `python -m swe_grader serve /absolute/path/to/grader.toml`. Use a single host-wide grader lock on this host. For benchmark scoring and optional Verified eval services, see [RL readiness](docs/rl-readiness.md).
-5. On the driver, run `scripts/run_rl.sh 0 --check`, then `scripts/run_rl.sh 0`. The first command reads inputs and queries service health. The second invokes the pinned Molt recipe. For rounds 1 and 2 select the correct split and set `MODEL_PATH` to the previous round's HF export (`$OUT_DIR/hf`). Omit `EVAL_DATASET` for training without Verified evaluation.
-
-Training image preparation is optional when the original pinned image and initialization work. Prepared catalogs are local to their Docker hosts. Configure the dispatch-side Docker target as a reachable SSH host or as `local` if dispatch uses that same daemon. Set the shared artifact group permissions for the RL adapter's `users` group.
-
-## Tests
-
-Run the recipe checks in the training Python environment:
+**2. Configure and freeze a named round.** Keep editable config copies outside the round output directory. Set `run_id` to the chosen name in both templates and match their teacher settings, grader endpoint and concurrency limits. Fill in the solver checkpoint, environment and prompt references, and deployment-specific resource settings before freezing. [Generation template](https://github.com/Tiiny-AI/OpenFrogNano-TaskPilot/blob/main/configs/generation.toml) · [Run template](https://github.com/Tiiny-AI/OpenFrogNano-TaskPilot/blob/main/configs/run.toml)
 
 ```bash
-PYTHONPATH="$PWD/components/OpenFrogNano-RL:$PWD/components/OpenFrogNano-TaskPilot/src" \
-  python -m pytest -q tests/integration
+name=round1-a01
+settings="$PWD/runs/settings/$name"
+mkdir -p "$settings"
+cp components/OpenFrogNano-TaskPilot/configs/{generation,run}.toml "$settings/"
+# Edit both copies before running the following commands.
+taskpilot check-generation-config "$settings/generation.toml"
+taskpilot freeze-run-config "$settings/run.toml" "$settings/run.json"
+scripts/run_taskpilot.sh "$name" "$settings/generation.toml" "$settings/run.json" \
+  --prepare-only --selection-seed 42
 ```
 
-To include a Docker training episode, supply `SDK_SMOKE_DATASET` (a canonical synthetic bundle whose first row is the fixture), `SDK_SMOKE_CATALOG` (containing that row), and `SDK_SMOKE_HARNESS` (the pinned SWE harness root). Set `SDK_SMOKE_HERMES_PYTHON` when using a separate Hermes environment. Install the TaskPilot grader extra on the test host. The test starts private loopback services, runs the actual RL adapter with deterministic model replies, checks that its patch reaches the Docker grader, and closes the services. No Ray job is submitted.
+**3. Run and export.** Preparation creates `runs/taskpilot/round1-a01/` and records the frozen inputs. In the grader TOML, add a `[[resource_scopes]]` table for each entry listed under `grader_resource_scopes` in `prepared.json`. Execute with the same name and inputs. The round writes its outcome to `summary.json` and admitted revisions to `selected/`.
+
+```bash
+scripts/run_taskpilot.sh "$name" "$settings/generation.toml" "$settings/run.json"
+python scripts/export_taskpilot_selected.py "runs/taskpilot/$name/selected" --output datasets/round1 --dry-run
+python scripts/export_taskpilot_selected.py "runs/taskpilot/$name/selected" --output datasets/round1
+```
+
+These paths assume the default `runs/` directory. For the next training round, point the RL environment and grader at `datasets/round1/` and set `MODEL_PATH` to the preceding checkpoint.
+
+---
+
+## Running Tests
+
+On a configured Docker host, use a canonical fixture bundle and its prepared training image catalog. The test starts local Hermes and grader services, sends deterministic model replies through the RL adapter, and checks that the grader receives the patch exported from the task container.
+
+```bash
+SDK_SMOKE_DATASET="/path/to/fixture-bundle" \
+SDK_SMOKE_CATALOG="/path/to/prepared-catalog.json" \
+PYTHONPATH="$PWD/components/OpenFrogNano-RL:$PWD/packages/swe-grader/src:$PWD/packages/swe-sandbox/src:$PWD/packages/swe-harness" \
+  python -m pytest -q tests/test_training_episode.py
+```
+
+Use a training environment with `pytest` and the grader's `server` extra installed. Set `SDK_SMOKE_HERMES_PYTHON` if Hermes has its own Python environment.
+
+---
+
+## Citation
+
+```bibtex
+@article{zhang2026openfrognano,
+  title   = {OpenFrogNano: Training 4B Coding Agents via Loop RL},
+  author  = {Zhang, Shuhuai and Song, Yixin and Mi, Zeyu},
+  year    = {2026},
+  note    = {Tiiny AI Technical Report}
+}
+```
+
+## License & Notices
+
+Each component and shared package carries its own license and attribution. RL and TaskPilot use Apache-2.0. Hermes includes MIT and Apache-2.0 code. [RL license and notices](https://github.com/Tiiny-AI/OpenFrogNano-RL/blob/main/README.md#license--notices) · [TaskPilot license](https://github.com/Tiiny-AI/OpenFrogNano-TaskPilot/blob/main/LICENSE) · [Hermes notices](https://github.com/Tiiny-AI/OpenFrogNano-Hermes/blob/main/NOTICE)
+
+The shared grader and sandbox use Apache-2.0. The SWE harness retains the MIT license of its upstream implementation. [Grader license](packages/swe-grader/LICENSE) · [Sandbox license](packages/swe-sandbox/LICENSE) · [Harness provenance](packages/swe-harness/UPSTREAM.md)

@@ -13,7 +13,7 @@ run_config=$3
 shift 3
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/environment.sh"
-export PYTHONPATH="$TASKPILOT_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$TASKPILOT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 output="$SDK_RUNS_DIR/taskpilot/$name"
 printf 'TaskPilot run directory: %s\n' "$output" >&2
 exec "${PYTHON:-python3}" -m taskpilot run-taskpilot-round "$generation_config" "$run_config" "$output" "$@"

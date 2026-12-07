@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openfrognano-swe-grader"
+dynamic = ["version"]
+description = "SWE task grading client and containerized synthetic and benchmark scoring services"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{name = "Tiiny AI"}]
+
+[project.optional-dependencies]
+server = ["docker>=7,<8", "openfrognano-swe-sandbox", "openfrognano-swe-harness"]
+
+[project.scripts]
+swe-grader = "swe_grader.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "swe_grader.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+swe_grader = ["resource_shapes.json"]

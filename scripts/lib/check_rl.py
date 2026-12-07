@@ -91,13 +91,14 @@ def main():
     if "SWE-rebench" in sources:
         check("SWE-rebench scorer health", lambda: service(os.getenv("SWE_TRAIN_REWARD_SERVER_URL")
               or required("SWE_REWARD_SERVER_URL"), "/health", {"ok": True}))
-    if os.getenv("EVAL_DATASET"):
+    want_eval = os.getenv("EVAL_EXECUTION", "async") != "off"
+    if want_eval:
         check("Verified solver JSONL", lambda: task_rows(required("EVAL_DATASET"), {"SWE-bench_Verified"}))
         check("Verified Hermes health", lambda: service(required("HERMES_EVAL_SERVER_URL"), "/health", {"ok": True}))
         check("Verified scorer health", lambda: service(required("SWE_REWARD_SERVER_URL"), "/health", {"ok": True}))
     for kind, module in (("TRAIN", "offline_train"), ("EVAL", "offline_eval")):
         catalog = os.getenv(f"SWE_SANDBOX_{kind}_CATALOG")
-        if catalog and (kind == "TRAIN" or os.getenv("EVAL_DATASET")):
+        if catalog and (kind == "TRAIN" or want_eval):
             def catalog_check():
                 from importlib import import_module
                 required(f"SWE_SANDBOX_{kind}_TARGET")

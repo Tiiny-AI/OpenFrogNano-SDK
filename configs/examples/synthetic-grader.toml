@@ -7,7 +7,8 @@ state_dir = "/path/to/grader/state"
 instance_lock = "/path/to/host-wide/grader.lock"
 output_root = "/path/to/grader/reports"
 local_root = "/path/to/grader/work"
-harness_root = "/path/to/pinned-swe-harness"
+# By default the grader uses the installed openfrognano-swe-harness package.
+# harness_root = "/absolute/path/to/a/pinned/harness"
 workers = 1
 queue_timeout_s = 300
 dataset_queue_timeout_s = 300
